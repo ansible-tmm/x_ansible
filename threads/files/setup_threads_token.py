@@ -224,7 +224,15 @@ def main():
         "expires_in_days": days,
     }
     TOKEN_FILE.write_text(json.dumps(token_data, indent=2))
+    TOKEN_FILE.chmod(0o600)
     print(f"\nToken saved to: {TOKEN_FILE}")
+
+    # Also save where the Ansible module looks (survives Ansible temp-dir runs)
+    HOME_TOKEN = Path.home() / ".x_ansible" / "threads.json"
+    HOME_TOKEN.parent.mkdir(parents=True, exist_ok=True)
+    HOME_TOKEN.write_text(json.dumps(token_data, indent=2))
+    HOME_TOKEN.chmod(0o600)
+    print(f"Token also saved to: {HOME_TOKEN}")
 
     print()
     print("=" * 60)

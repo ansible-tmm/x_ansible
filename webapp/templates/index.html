@@ -577,16 +577,12 @@ You never sound like a brand, a press release, or a hype account. Keep it real.<
                     status.className = 'platform-status success';
                     log(`${platform}: published successfully (${elapsed}s)${postUrl ? ' — ' + postUrl : ''}`, 'success');
                 } else {
-                    status.textContent = data.error || 'Failed';
+                    const reason = data.error || 'Failed';
+                    status.textContent = reason;
+                    status.title = reason;
                     status.className = 'platform-status error';
-                    log(`${platform}: FAILED (${elapsed}s) — ${data.error}`, 'error');
-                    if (data.details) {
-                        const lines = data.details.split('\n');
-                        const errorLines = lines.filter(l =>
-                            l.includes('fatal:') || l.includes('FAILED') || l.includes('msg":')
-                        ).slice(0, 3);
-                        errorLines.forEach(l => log(l.trim(), 'error'));
-                    }
+                    log(`${platform}: FAILED (${elapsed}s)`, 'error');
+                    log(reason, 'error');
                 }
             } catch (e) {
                 status.textContent = 'Network error: ' + e.message;

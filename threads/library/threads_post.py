@@ -99,30 +99,38 @@ except ImportError:
 
 API_BASE = "https://graph.threads.net/v1.0"
 MAX_TEXT_LENGTH = 500
-TOKEN_FILE = Path(__file__).resolve().parent.parent / "vars" / "token.json"
+# Ansible copies modules to a temp dir, so __file__-relative paths break.
+# Prefer ~/.x_ansible (same pattern as LinkedIn), then cwd-based repo path.
+HOME_TOKEN_FILE = Path.home() / ".x_ansible" / "threads.json"
+REPO_TOKEN_FILE = Path.cwd() / "threads" / "vars" / "token.json"
+LEGACY_TOKEN_FILE = Path(__file__).resolve().parent.parent / "vars" / "token.json"
 
 
 def load_token_file():
-    """Load saved token data from threads/vars/token.json."""
-    if TOKEN_FILE.exists():
+    """Load saved token data from ~/.x_ansible/threads.json or threads/vars/token.json."""
+    for path in (HOME_TOKEN_FILE, REPO_TOKEN_FILE, LEGACY_TOKEN_FILE):
+        if not path.exists():
+            continue
         try:
-            data = json.loads(TOKEN_FILE.read_text())
+            data = json.loads(path.read_text())
             return data.get("access_token"), data.get("user_id")
-        except (json.JSONDecodeError, KeyError):
-            pass
+        except (json.JSONDecodeError, KeyError, OSError):
+            continue
     return None, None
 
 
 def resolve_credentials(module_token, module_user_id):
-    """Resolve access token and user ID from params, env, or file."""
-    token = module_token or os.environ.get("THREADS_ACCESS_TOKEN")
-    user_id = module_user_id or os.environ.get("THREADS_USER_ID")
+    """Resolve access token and user ID from params, saved file, or env.
 
-    if not token or not user_id:
-        file_token, file_user_id = load_token_file()
-        token = token or file_token
-        user_id = user_id or file_user_id
+    Saved file (~/.x_ansible/threads.json) wins over env so a stale
+    THREADS_ACCESS_TOKEN in ~/.cursor/local.env cannot override a refreshed token.
+    """
+    if module_token and module_user_id:
+        return module_token, module_user_id
 
+    file_token, file_user_id = load_token_file()
+    token = module_token or file_token or os.environ.get("THREADS_ACCESS_TOKEN")
+    user_id = module_user_id or file_user_id or os.environ.get("THREADS_USER_ID")
     return token, user_id
 
 
@@ -226,14 +234,14 @@ def run_module():
     if not access_token:
         module.fail_json(
             msg="No access token found. Provide 'access_token' parameter, "
-                "set THREADS_ACCESS_TOKEN env var, or run: "
-                "python threads/files/setup_threads_token.py"
+                "set THREADS_ACCESS_TOKEN env var, or save token to "
+                "~/.x_ansible/threads.json (run: python threads/files/setup_threads_token.py)"
         )
     if not user_id:
         module.fail_json(
             msg="No user ID found. Provide 'user_id' parameter, "
-                "set THREADS_USER_ID env var, or run: "
-                "python threads/files/setup_threads_token.py"
+                "set THREADS_USER_ID env var, or save token to "
+                "~/.x_ansible/threads.json (run: python threads/files/setup_threads_token.py)"
         )
 
     result = dict(changed=False, container_id="", post_id="", permalink="")

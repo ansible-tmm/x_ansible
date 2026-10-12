@@ -108,7 +108,11 @@ def generate():
             os.unlink(output_file)
         except OSError:
             pass
-        return jsonify({"error": "Generation failed", "details": output}), 500
+        reason = _extract_ansible_error(output)
+        return jsonify({
+            "error": reason or "Generation failed",
+            "details": output,
+        }), 500
 
     try:
         with open(output_file) as f:
@@ -162,7 +166,71 @@ def publish():
         post_url = _extract_post_url(platform, output)
         return jsonify({"success": True, "platform": platform, "post_url": post_url})
     else:
-        return jsonify({"error": f"Publishing to {platform} failed", "details": output}), 500
+        reason = _extract_ansible_error(output)
+        return jsonify({
+            "error": reason or f"Publishing to {platform} failed",
+            "details": output,
+        }), 500
+
+
+def _extract_ansible_error(output: str) -> str:
+    """Pull a human-readable reason out of ansible-playbook failure output."""
+    if not output:
+        return ""
+
+    # Prefer Ansible module msg from fatal lines, e.g.
+    # fatal: [localhost]: FAILED! => {"msg": "Authentication failed (401)...", ...}
+    for line in reversed(output.splitlines()):
+        if "fatal:" not in line and "FAILED!" not in line:
+            continue
+
+        # JSON blob after =>
+        json_match = re.search(r"=>\s*(\{.*\})\s*$", line)
+        if json_match:
+            try:
+                payload = json.loads(json_match.group(1))
+            except json.JSONDecodeError:
+                payload = None
+            if isinstance(payload, dict):
+                parts = []
+                msg = payload.get("msg")
+                if msg and str(msg).strip() and "All assertions passed" not in str(msg):
+                    parts.append(str(msg).strip())
+
+                body = payload.get("response_body")
+                if isinstance(body, dict):
+                    code = body.get("code")
+                    body_msg = body.get("message")
+                    extra = []
+                    if code:
+                        extra.append(str(code))
+                    if body_msg and body_msg not in (msg or ""):
+                        extra.append(str(body_msg))
+                    if extra:
+                        parts.append(f"({'; '.join(extra)})")
+                elif isinstance(body, str) and body.strip():
+                    parts.append(body.strip())
+
+                if parts:
+                    return " ".join(parts)
+        # Plain msg": "..." fallback inside the line
+        msg_match = re.search(r'"msg":\s*"((?:\\.|[^"\\])*)"', line)
+        if msg_match:
+            msg = msg_match.group(1).encode().decode("unicode_escape")
+            if msg.strip() and "All assertions passed" not in msg:
+                return msg.strip()
+
+    # Last resort: first non-assertion msg line
+    for line in reversed(output.splitlines()):
+        msg_match = re.search(r'"msg":\s*"((?:\\.|[^"\\])*)"', line)
+        if msg_match:
+            msg = msg_match.group(1).encode().decode("unicode_escape")
+            if msg.strip() and "All assertions passed" not in msg:
+                return msg.strip()
+
+    if "timed out" in output.lower():
+        return "Playbook timed out"
+    return ""
 
 
 def _extract_post_url(platform, output):
