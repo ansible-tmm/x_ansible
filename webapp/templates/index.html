@@ -320,28 +320,24 @@ You never sound like a brand, a press release, or a hype account. Keep it real.<
             textarea.addEventListener('input', () => updateCharCount(textarea));
         });
 
+        function effectiveCharCount(text, platform) {
+            let current = text.length;
+            const urlRegex = /https?:\/\/[^\s)}\]>,;"']+/gi;
+            const urls = text.match(urlRegex) || [];
+
+            // Bluesky counts any URL as 22 chars; X counts any URL as 23 (t.co)
+            if (platform === 'bluesky') {
+                urls.forEach(url => { current = current - url.length + 22; });
+            } else if (platform === 'x') {
+                urls.forEach(url => { current = current - url.length + 23; });
+            }
+            return current;
+        }
+
         function updateCharCount(textarea) {
             const max = parseInt(textarea.dataset.max);
             const platform = textarea.dataset.platform;
-            const text = textarea.value;
-            let current = text.length;
-            const urlRegex = /https?:\/\/[^\s)}\]>,;"']+/gi;
-
-            // Bluesky counts any URL as 22 chars regardless of actual length
-            if (platform === 'bluesky') {
-                const urls = text.match(urlRegex) || [];
-                urls.forEach(url => {
-                    current = current - url.length + 22;
-                });
-            }
-
-            // X counts any URL as 23 chars (t.co shortening)
-            if (platform === 'x') {
-                const urls = text.match(urlRegex) || [];
-                urls.forEach(url => {
-                    current = current - url.length + 23;
-                });
-            }
+            const current = effectiveCharCount(textarea.value, platform);
 
             const card = textarea.closest('.platform-card');
             const counter = card.querySelector('.char-current');
@@ -534,10 +530,11 @@ You never sound like a brand, a press release, or a hype account. Keep it real.<
             }
 
             const max = parseInt(textarea.dataset.max);
-            if (text.length > max) {
-                status.textContent = `Over character limit (${text.length}/${max})`;
+            const counted = effectiveCharCount(text, platform);
+            if (counted > max) {
+                status.textContent = `Over character limit (${counted}/${max})`;
                 status.className = 'platform-status error';
-                log(`${platform}: blocked — over char limit (${text.length}/${max})`, 'error');
+                log(`${platform}: blocked — over char limit (${counted}/${max})`, 'error');
                 return;
             }
 
