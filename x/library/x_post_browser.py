@@ -77,6 +77,18 @@ except ImportError:
     HAS_PLAYWRIGHT = False
 
 MAX_POST_LENGTH = 280
+# X counts any URL as 23 chars via t.co shortening
+URL_WEIGHTED_LENGTH = 23
+URL_RE = re.compile(r"https?://[^\s)}\]>,;\"']+", re.IGNORECASE)
+
+
+def effective_length(text):
+    """X character count with URLs weighted as 23 chars each."""
+    length = len(text)
+    for url in URL_RE.findall(text):
+        length = length - len(url) + URL_WEIGHTED_LENGTH
+    return length
+
 
 SELECTORS = {
     "compose_box": '[data-testid="tweetTextarea_0"]',
@@ -212,9 +224,13 @@ def run_module():
     if not text:
         module.fail_json(msg="'text' must not be empty or whitespace-only.")
 
-    if len(text) > MAX_POST_LENGTH:
+    counted = effective_length(text)
+    if counted > MAX_POST_LENGTH:
         module.fail_json(
-            msg=f"Post text is {len(text)} characters; maximum is {MAX_POST_LENGTH}."
+            msg=(
+                f"Post text is {counted} characters (URLs count as {URL_WEIGHTED_LENGTH} each); "
+                f"maximum is {MAX_POST_LENGTH}."
+            )
         )
 
     if module.check_mode:
