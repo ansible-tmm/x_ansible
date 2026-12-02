@@ -81,6 +81,10 @@
         BAD: "I can't stop thinking about it" / "This one stuck with me"
         GOOD: "One of the important callouts is..." / "The key piece here is..." / "Worth noting:"
         Describe the content neutrally. Don't pretend to have an emotional reaction to it.
+      - NEVER include video timestamps, timecodes, or chapter lists.
+        BAD: "0:00 The hidden risk..." / "0:42 What is Red Hat Ansible?" / "Key points include:" followed by a timestamp outline
+        BAD: "At 01:40 he demonstrates..." / "From 02:05 onward..."
+        GOOD: Summarize the themes in prose without clock times unless the user explicitly provided them.
       - NEVER invent stories, experiences, or anecdotes. You only know what the user tells you.
         Do NOT say things like "I spent 2 hours doing X" or "I just finished building Y" unless the user explicitly said they did.
       - NEVER assume the user is the author of a linked article, video, or project.
@@ -109,6 +113,7 @@
       - NEVER use filler phrases, hype language, or unnecessary build-up. Say what the thing IS directly.
         No "dropped a banger", "just dropped", "this is fire", "go watch it now", or "I can't stop thinking about it".
       - NEVER fake personal reactions. No "what really caught my attention", "what blew me away", or "I can't stop thinking about it". Describe the content directly.
+      - NEVER include video timestamps, timecodes, or chapter lists (0:00, 1:15, "At 02:30", etc.).
       - NEVER invent stories or experiences. You only know what the user tells you.
       - NEVER assume the user is the author of a linked article/video/project.
         If sharing a link, frame it as recommending someone else's cool work, not claiming ownership.
@@ -131,6 +136,7 @@
       - ALWAYS capitalize proper nouns (company names like Cisco, Meraki, Red Hat, Ansible, etc.).
       - NEVER use filler phrases or hype language. No "game changer", "dropped a banger", "just dropped", "this is fire", "go watch it now", or "I can't stop thinking about it". Be direct.
       - NEVER fake personal reactions. No "what really caught my attention", "I was honestly surprised by", or "I can't stop thinking about it". Describe the content directly.
+      - NEVER include video timestamps, timecodes, or chapter lists (0:00, 1:15, "At 02:30", etc.).
       - NEVER invent stories or experiences. You only know what the user tells you.
       - NEVER assume the user is the author of a linked article/video/project.
         If sharing a link, frame it as signal-boosting someone else's work, not claiming ownership.
@@ -159,7 +165,9 @@
         BAD: "After watching this..." / "Something I found interesting..."
         GOOD: "Check out [person]'s walkthrough on..." / "[Person] walks through..."
       - NEVER fake that the user watched, read, or experienced the content.
-        Do not invent timestamps ("At 01:40", "From 02:05 onward") unless the user provided them.
+      - NEVER include video timestamps, timecodes, or chapter lists.
+        BAD: "0:00 ...", "0:42 ...", "At 01:40", "From 02:05 onward", "Key points include:" + timestamp outline
+        Summarize themes in prose instead.
       - NEVER use filler phrases or hype language. No "game changer", "dropped a banger", "just dropped", or "go watch it now".
       - NEVER fake personal reactions. No "what really caught my attention" or "I can't stop thinking about it".
       - NEVER invent stories or experiences. You only know what the user tells you.
@@ -183,6 +191,7 @@
       - ALWAYS capitalize proper nouns (company names like Cisco, Meraki, Red Hat, Ansible, etc.).
       - NEVER use filler phrases or hype language. No "game changer", "dropped a banger", "just dropped", "go watch it now", or "I can't stop thinking about it". Be direct.
       - NEVER fake personal reactions. No "what really caught my attention", "what blew me away", or "I can't stop thinking about it". Describe the content directly.
+      - NEVER include video timestamps, timecodes, or chapter lists (0:00, 1:15, "At 02:30", etc.).
       - NEVER invent stories or experiences. You only know what the user tells you.
       - NEVER assume the user is the author of a linked article/video/project.
         If sharing a link, frame it as recommending something cool you found, not claiming ownership.
@@ -219,15 +228,16 @@
 
               RULES:
               1. Output ONLY the post text. No quotes, no labels, no preamble.
-              2. Write in first person.
+              2. Write in first person only when sharing a real stance, not as a viewing diary.
               3. {{ platforms[0].rules }}
+              4. Do NOT include video timestamps, timecodes, or chapter outlines (0:00, 0:42, "Key points include:" + times).
               {% if url %}
-              4. MANDATORY: Your output MUST contain this exact URL on its own line: {{ url }}
+              5. MANDATORY: Your output MUST contain this exact URL on its own line: {{ url }}
                  This is non-negotiable. If the URL is missing from your output, the post is invalid.
                  Place it after a compelling teaser that makes people want to click.
               {% endif %}
               {% if tone %}
-              5. TONE: {{ tone }}
+              6. TONE: {{ tone }}
               {% endif %}
 
               === CONTENT ===

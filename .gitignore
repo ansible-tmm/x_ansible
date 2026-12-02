@@ -3,6 +3,7 @@ venv/
 **/vars/token.json
 **/linkedin.json
 **/threads.json
+**/session.json
 *.retry
 __pycache__/
 *.pyc
@@ -11,3 +12,8 @@ __pycache__/
 .ansible_tmp/
 threads/files/.certs/
 *.pem
+*.key
+# real credential files only — keep *_example.yml tracked
+**/vars/*credentials*.yml
+!**/vars/*credentials*example*.yml
+!**/vars/credentials_example.yml
