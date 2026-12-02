@@ -5,7 +5,7 @@ Generate platform-specific social media posts with Claude Haiku. Produces tailor
 ## Overview
 
 - **Endpoint:** `https://maas-rhdp.apps.maas.redhatworkshops.io/v1/chat/completions`
-- **Model:** `claude-haiku-4-5` (OpenAI-compatible chat completions format)
+- **Model:** `gpt-oss-120b` (OpenAI-compatible chat completions format; override with `-e model=...`)
 - **Auth:** Bearer token via `MAAS` environment variable
 - **Method:** Pure Ansible `uri` module — no Python SDK needed
 

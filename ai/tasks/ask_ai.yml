@@ -31,6 +31,8 @@
         + [ {"role": "user", "content": ai_prompt} ]
       }}
 
+# failed_when: false so auth/API errors are not swallowed by no_log when retries exhaust.
+# Do not retry 401/403 — those won't recover.
 - name: Send prompt to AI
   ansible.builtin.uri:
     url: "{{ ai_api_url }}"
@@ -44,26 +46,47 @@
       messages: "{{ _ai_messages }}"
       max_tokens: "{{ ai_max_tokens | int }}"
     return_content: true
-    status_code: [200, 429, 500, 502, 503]
-    timeout: 30
+    status_code: [200, 400, 401, 403, 404, 429, 500, 502, 503]
+    timeout: 60
   register: _ai_response
   no_log: true
+  failed_when: false
   retries: 2
   delay: 3
-  until: _ai_response.status == 200
+  until: >-
+    _ai_response.status == 200
+    or _ai_response.status | default(0) in [400, 401, 403, 404]
 
 - name: Handle AI API error
-  when: _ai_response.status != 200
+  when: _ai_response.status | default(0) != 200
   ansible.builtin.fail:
     msg: >-
-      AI API returned status {{ _ai_response.status }} after retries:
-      {{ _ai_response.json.error.message | default(_ai_response.json | default('Unknown error')) }}
+      AI API returned status {{ _ai_response.status | default('unknown') }}
+      (model={{ ai_model }}):
+      {{ _ai_response.json.error.message
+         | default(_ai_response.json.error
+         | default(_ai_response.msg
+         | default(_ai_response.content
+         | default('Unknown error')))) }}
 
 - name: Store AI response
   ansible.builtin.set_fact:
     ai_result:
       prompt: "{{ ai_prompt }}"
-      response: "{{ _ai_response.json.choices[0].message.content }}"
+      # default('', true) catches JSON null — otherwise Jinja stringifies it as "None"
+      response: "{{ _ai_response.json.choices[0].message.content | default('', true) }}"
       model: "{{ _ai_response.json.model | default(ai_model) }}"
       usage: "{{ _ai_response.json.usage | default({}) }}"
       raw_response: "{{ _ai_response.json }}"
+
+- name: Reject empty AI response
+  when: >-
+    (ai_result.response | default('', true) | trim | length) == 0
+    or (ai_result.response | default('', true) | trim) == 'None'
+  ansible.builtin.fail:
+    msg: >-
+      AI returned an empty response for model {{ ai_model }}
+      (finish_reason={{ _ai_response.json.choices[0].finish_reason | default('unknown') }},
+      usage={{ _ai_response.json.usage | default({}) }}).
+      Reasoning models like gpt-oss may need a higher ai_max_tokens so content
+      is not truncated away after reasoning_content.

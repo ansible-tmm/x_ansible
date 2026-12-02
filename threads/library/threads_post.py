@@ -81,12 +81,21 @@ permalink:
   description: The permalink URL of the published post (if available).
   type: str
   returned: success
+token_refreshed:
+  description: Whether the long-lived access token was refreshed before posting.
+  type: bool
+  returned: always
+token_refresh_info:
+  description: Details about an attempted token refresh (success message or non-fatal error).
+  type: str
+  returned: when a refresh was attempted
 """
 
 import json
 import os
 import time
 import traceback
+from datetime import datetime
 from pathlib import Path
 
 from ansible.module_utils.basic import AnsibleModule
@@ -98,7 +107,12 @@ except ImportError:
     HAS_REQUESTS = False
 
 API_BASE = "https://graph.threads.net/v1.0"
+REFRESH_URL = "https://graph.threads.net/refresh_access_token"
 MAX_TEXT_LENGTH = 500
+# Refresh when the saved token is older than this (well before the 60-day expiry).
+REFRESH_AFTER_SECONDS = 7 * 86400
+# Meta requires long-lived tokens to be at least 24h old before refresh.
+MIN_REFRESH_AGE_SECONDS = 24 * 3600
 # Ansible copies modules to a temp dir, so __file__-relative paths break.
 # Prefer ~/.x_ansible (same pattern as LinkedIn), then cwd-based repo path.
 HOME_TOKEN_FILE = Path.home() / ".x_ansible" / "threads.json"
@@ -106,17 +120,35 @@ REPO_TOKEN_FILE = Path.cwd() / "threads" / "vars" / "token.json"
 LEGACY_TOKEN_FILE = Path(__file__).resolve().parent.parent / "vars" / "token.json"
 
 
+def _token_paths():
+    return (HOME_TOKEN_FILE, REPO_TOKEN_FILE, LEGACY_TOKEN_FILE)
+
+
+def find_token_file():
+    """Return the first existing token file path, or None."""
+    for path in _token_paths():
+        if path.exists():
+            return path
+    return None
+
+
+def load_token_data():
+    """Load saved token JSON and its path. Returns (data_dict_or_None, path_or_None)."""
+    path = find_token_file()
+    if not path:
+        return None, None
+    try:
+        return json.loads(path.read_text()), path
+    except (json.JSONDecodeError, OSError):
+        return None, path
+
+
 def load_token_file():
     """Load saved token data from ~/.x_ansible/threads.json or threads/vars/token.json."""
-    for path in (HOME_TOKEN_FILE, REPO_TOKEN_FILE, LEGACY_TOKEN_FILE):
-        if not path.exists():
-            continue
-        try:
-            data = json.loads(path.read_text())
-            return data.get("access_token"), data.get("user_id")
-        except (json.JSONDecodeError, KeyError, OSError):
-            continue
-    return None, None
+    data, _path = load_token_data()
+    if not data:
+        return None, None
+    return data.get("access_token"), data.get("user_id")
 
 
 def resolve_credentials(module_token, module_user_id):
@@ -132,6 +164,116 @@ def resolve_credentials(module_token, module_user_id):
     token = module_token or file_token or os.environ.get("THREADS_ACCESS_TOKEN")
     user_id = module_user_id or file_user_id or os.environ.get("THREADS_USER_ID")
     return token, user_id
+
+
+def _token_age_seconds(data, path):
+    """Age of the token based on refreshed_at / obtained_at, else file mtime."""
+    for key in ("refreshed_at", "obtained_at"):
+        raw = (data or {}).get(key)
+        if not raw:
+            continue
+        try:
+            # Accept ISO-8601 with optional trailing Z
+            stamp = str(raw).replace("Z", "+00:00")
+            dt = datetime.fromisoformat(stamp)
+            return max(0.0, time.time() - dt.timestamp())
+        except (ValueError, TypeError, OSError):
+            continue
+    if path and path.exists():
+        return max(0.0, time.time() - path.stat().st_mtime)
+    return 0.0
+
+
+def save_token_data(data):
+    """Write token JSON to the preferred locations (home + repo copy when present)."""
+    payload = dict(data)
+    payload["refreshed_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    text = json.dumps(payload, indent=2) + "\n"
+
+    HOME_TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    HOME_TOKEN_FILE.write_text(text)
+    try:
+        HOME_TOKEN_FILE.chmod(0o600)
+    except OSError:
+        pass
+
+    # Keep repo copy in sync if that directory exists
+    repo_dir = REPO_TOKEN_FILE.parent
+    if repo_dir.exists() or Path.cwd().joinpath("threads").is_dir():
+        repo_dir.mkdir(parents=True, exist_ok=True)
+        REPO_TOKEN_FILE.write_text(text)
+        try:
+            REPO_TOKEN_FILE.chmod(0o600)
+        except OSError:
+            pass
+
+
+def refresh_long_lived_token(access_token):
+    """Refresh an unexpired long-lived Threads token. Returns (token, expires_in, error)."""
+    try:
+        resp = requests.get(
+            REFRESH_URL,
+            params={
+                "grant_type": "th_refresh_token",
+                "access_token": access_token,
+            },
+            timeout=15,
+        )
+    except requests.RequestException as exc:
+        return None, None, f"Token refresh request failed: {exc}"
+
+    try:
+        body = resp.json()
+    except (ValueError, json.JSONDecodeError):
+        body = {"raw": resp.text}
+
+    if resp.status_code == 200 and body.get("access_token"):
+        return body["access_token"], body.get("expires_in"), None
+
+    error = body.get("error", {})
+    if isinstance(error, dict):
+        msg = error.get("message") or error.get("error_user_msg") or str(error)
+    else:
+        msg = str(body)
+    return None, None, f"Token refresh failed (HTTP {resp.status_code}): {msg}"
+
+
+def maybe_refresh_token(access_token, user_id):
+    """Refresh the saved token if it is older than REFRESH_AFTER_SECONDS.
+
+    Returns (access_token, refreshed: bool, info_or_error: str|None).
+    Refresh failures are non-fatal — caller keeps using the existing token.
+    """
+    data, path = load_token_data()
+    if not data or not path:
+        return access_token, False, None
+
+    # Only auto-refresh tokens that came from the saved file (same token value).
+    if data.get("access_token") and data.get("access_token") != access_token:
+        return access_token, False, None
+
+    age = _token_age_seconds(data, path)
+    if age < REFRESH_AFTER_SECONDS:
+        return access_token, False, None
+    if age < MIN_REFRESH_AGE_SECONDS:
+        return access_token, False, None
+
+    new_token, expires_in, err = refresh_long_lived_token(access_token)
+    if err:
+        return access_token, False, err
+
+    updated = dict(data)
+    updated["access_token"] = new_token
+    updated["user_id"] = updated.get("user_id") or user_id
+    if expires_in:
+        updated["expires_in_days"] = int(expires_in) // 86400
+    try:
+        save_token_data(updated)
+    except OSError as exc:
+        # Still use the new token this run even if we couldn't persist it.
+        return new_token, True, f"Refreshed token but failed to save: {exc}"
+
+    return new_token, True, f"Token refreshed (was {age / 86400:.1f} days old)"
 
 
 def create_container(user_id, access_token, text, url=None):
@@ -235,25 +377,43 @@ def run_module():
         module.fail_json(
             msg="No access token found. Provide 'access_token' parameter, "
                 "set THREADS_ACCESS_TOKEN env var, or save token to "
-                "~/.x_ansible/threads.json (run: python threads/files/setup_threads_token.py)"
+                "~/.x_ansible/threads.json (Meta portal: User token generator)"
         )
     if not user_id:
         module.fail_json(
             msg="No user ID found. Provide 'user_id' parameter, "
                 "set THREADS_USER_ID env var, or save token to "
-                "~/.x_ansible/threads.json (run: python threads/files/setup_threads_token.py)"
+                "~/.x_ansible/threads.json (Meta portal: User token generator)"
         )
 
-    result = dict(changed=False, container_id="", post_id="", permalink="")
+    result = dict(
+        changed=False,
+        container_id="",
+        post_id="",
+        permalink="",
+        token_refreshed=False,
+    )
 
     if module.check_mode:
         result["changed"] = True
         module.exit_json(**result)
 
     try:
+        # Auto-refresh long-lived token when the saved file is >7 days old.
+        access_token, refreshed, refresh_info = maybe_refresh_token(access_token, user_id)
+        result["token_refreshed"] = refreshed
+        if refresh_info:
+            result["token_refresh_info"] = refresh_info
+
         # Step 1: Create container
         container_id, err = create_container(user_id, access_token, text, url=url)
         if err:
+            if "expired" in err.lower() or "Session has expired" in err:
+                err = (
+                    f"{err} — regenerate via Meta Developer Portal "
+                    "(Use cases → Threads API → User token generator) and save to "
+                    "~/.x_ansible/threads.json. Auto-refresh only works before expiry."
+                )
             module.fail_json(msg=err, **result)
         result["container_id"] = container_id
 

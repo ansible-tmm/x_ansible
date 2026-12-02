@@ -1,9 +1,13 @@
 venv/
 **/vars/credentials.yml
 **/vars/token.json
+**/linkedin.json
+**/threads.json
 *.retry
 __pycache__/
 *.pyc
 .env
+.env.*
 .ansible_tmp/
 threads/files/.certs/
+*.pem
